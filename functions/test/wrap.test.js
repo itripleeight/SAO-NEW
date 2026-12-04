@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WrapOrderError, buildWrapOrder, menuPrices, resolveWrapCatalog } from '../wrap.js';
+import { WrapOrderError, buildOrder, menuPrices, resolveWrapCatalog } from '../wrap.js';
 import { ITEM, LISTS, money } from './fixtures.js';
 
 const catalog = resolveWrapCatalog(ITEM, LISTS);
@@ -25,7 +25,7 @@ test('reports prices in cents, with per-store base prices', () => {
 });
 
 test('builds a pickup order with every choice as a modifier', () => {
-  const order = buildWrapOrder(
+  const order = buildOrder(
     catalog,
     { size: 'large', protein: 'beef', veggies: ['lettuce', 'turnips'], sauces: ['garlic'], heat: 'medium' },
     options
@@ -37,15 +37,15 @@ test('builds a pickup order with every choice as a modifier', () => {
 });
 
 test('says no toppings and no sauce explicitly', () => {
-  const order = buildWrapOrder(catalog, { protein: 'chicken', noSauce: true }, options);
+  const order = buildOrder(catalog, { protein: 'chicken', noSauce: true }, options);
   assert.deepEqual(modifierIds(order), ['SIZE-0', 'PROTEIN-0', 'TOPPINGS-0', 'SAUCE-0']);
 });
 
 test('rejects incomplete or unknown choices', () => {
-  assert.throws(() => buildWrapOrder(catalog, { sauces: ['garlic'] }, options), WrapOrderError);
-  assert.throws(() => buildWrapOrder(catalog, { protein: 'chicken' }, options), /sauce/);
-  assert.throws(() => buildWrapOrder(catalog, { protein: 'lamb', noSauce: true }, options), /Unknown protein/);
-  assert.throws(() => buildWrapOrder(catalog, { protein: 'chicken', veggies: 'lettuce', noSauce: true }, options), WrapOrderError);
+  assert.throws(() => buildOrder(catalog, { sauces: ['garlic'] }, options), WrapOrderError);
+  assert.throws(() => buildOrder(catalog, { protein: 'chicken' }, options), /sauce/);
+  assert.throws(() => buildOrder(catalog, { protein: 'lamb', noSauce: true }, options), /Unknown protein/);
+  assert.throws(() => buildOrder(catalog, { protein: 'chicken', veggies: 'lettuce', noSauce: true }, options), WrapOrderError);
 });
 
 test('supports sizes set up as item variations', () => {
@@ -63,7 +63,7 @@ test('supports sizes set up as item variations', () => {
   const sized = resolveWrapCatalog(item, LISTS);
   assert.equal(sized.groups.size.kind, 'variation');
   assert.equal(sized.groups.size.prices.large, 400);
-  const order = buildWrapOrder(sized, { size: 'large', protein: 'chicken', noSauce: true }, options);
+  const order = buildOrder(sized, { size: 'large', protein: 'chicken', noSauce: true }, options);
   assert.equal(order.line_items[0].catalog_object_id, 'V-LRG');
 });
 

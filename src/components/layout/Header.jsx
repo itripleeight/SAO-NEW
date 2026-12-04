@@ -121,11 +121,11 @@ const Header = ({ isScrolled }) => {
             <NavLink
               to="/build-your-shawarma"
               className={({ isActive }) =>
-                // Only once there is room: below ~1100px it pushes the nav into the location name.
-                `hidden whitespace-nowrap min-[1100px]:inline ${isActive ? `${linkClasses} ${activeLink}` : linkClasses}`
+                // Only once there is room: below ~1160px it squeezes the store name next to the logo.
+                `hidden whitespace-nowrap min-[1160px]:inline ${isActive ? `${linkClasses} ${activeLink}` : linkClasses}`
               }
             >
-              Build a Wrap
+              Build Your Own
             </NavLink>
             <NavLink
               to="/about"
@@ -233,7 +233,7 @@ const Header = ({ isScrolled }) => {
                       isActive ? 'text-primary-600 font-bold' : 'text-neutral-800 hover:text-primary-600'
                     }
                   >
-                    Build a Wrap
+                    Build Your Own
                   </NavLink>
                   <NavLink
                     to="/about"

@@ -16,7 +16,7 @@
     {
       "name": "pages-preview",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "preview", "--outDir", "pages-dist", "--base", "/shawarma-alley-preview/", "--port", "4174", "--strictPort"],
+      "runtimeArgs": ["vite", "preview", "--outDir", "pages-dist", "--base", "/SAO-NEW/", "--port", "4174", "--strictPort"],
       "port": 4174,
       "url": "http://localhost:4174"
     },

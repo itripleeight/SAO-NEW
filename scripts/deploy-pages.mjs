@@ -4,7 +4,7 @@
 //
 //   npm run deploy:pages -- https://github.com/<user>/<repo>.git
 //   npm run deploy:pages -- https://github.com/<user>/<repo>.git --build-only   (build, don't push)
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,18 +13,19 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'pages-dist');
 const remote = process.argv[2];
 const buildOnly = process.argv.includes('--build-only');
-const [, user, repo] = remote?.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?$/) || [];
+// GitHub names are letters, digits, "-", "_" and ".", so they are safe in a shell command below.
+const [, user, repo] = remote?.match(/github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/) || [];
 
 if (!repo) {
   console.error('Usage: npm run deploy:pages -- https://github.com/<user>/<repo>.git');
   process.exit(1);
 }
 
-const run = (command, args, cwd = root) =>
-  execFileSync(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, stdio: 'inherit' });
 
 // Pages serves the site from /<repo>/, so every asset and route is built under that path.
-run('npx', ['vite', 'build', '--base', `/${repo}/`, '--outDir', 'pages-dist', '--emptyOutDir']);
+// One command string, because npx is a .cmd script on Windows that only runs through a shell.
+execSync(`npx vite build --base /${repo}/ --outDir pages-dist --emptyOutDir`, { cwd: root, stdio: 'inherit' });
 
 // In public/ but used by no page: reference and raw media files stay off the published site.
 for (const file of ['BURGER-VIDEO.mp4', 'IMG_2555.MOV', 'IMG_4921.JPEG']) {

@@ -1,21 +1,46 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaCheck, FaCheckCircle, FaMagic, FaPepperHot, FaTimes } from 'react-icons/fa';
+import { FaBox, FaCheck, FaCheckCircle, FaMagic, FaPepperHot, FaTimes } from 'react-icons/fa';
 import WrapStage from '../components/wrap-builder/WrapStage';
+import PlateStage from '../components/wrap-builder/PlateStage';
 import OrderSummary from '../components/wrap-builder/OrderSummary';
 import { WrapArtDefs, IngredientThumb } from '../components/wrap-builder/IngredientArt';
+import { BaseThumb, PlateArtDefs } from '../components/wrap-builder/PlateArt';
 import { SauceThumb } from '../components/wrap-builder/SauceArt';
-import { HEAT_LEVELS, HOT_SAUCE_COLOR, PROTEINS, SAUCES, SIZES, VEGGIES } from '../components/wrap-builder/ingredients';
+import {
+  HEAT_LEVELS,
+  HOT_SAUCE_COLOR,
+  PLATE_BASES,
+  PLATE_SIZES,
+  PROTEINS,
+  SAUCES,
+  SIZES,
+  VEGGIES,
+  plateTitle,
+} from '../components/wrap-builder/ingredients';
 import { fetchWrapMenu, formatMoney, startCheckout } from '../components/wrap-builder/orderApi';
 import { useLocation as useLocationContext } from '../context/LocationContext';
 
-// The "Shawarma Wrap" item in the Square Online store. If our own checkout can't start, the
-// customer can still order there: this link opens the wrap at their store, past Square's picker.
-const SQUARE_WRAP_ITEM_ID = 'ZSFS6Y7A54CAST7CU5Q36YBV';
+// Our items in the Square Online store. If our own checkout can't start, the customer can still
+// order there: these links open the item at their store, past Square's picker. Each plate base
+// is its own item, and any two bases are the half and half.
+const SQUARE_ITEMS = {
+  wrap: { id: 'ZSFS6Y7A54CAST7CU5Q36YBV', name: 'Shawarma Wrap' },
+  fries: { id: 'L4Z7YUZAJCRULNIOHOMXHOFU', name: 'Alley Shawarma on Fries' },
+  rice: { id: '22', name: 'Alley Shawarma on Rice' },
+  salad: { id: '2JVKEQV4BRGWR4QUXGQEQQUT', name: 'Alley Shawarma on Ice (Salad)' },
+  poutine: { id: 'RIKEEP5S3FWTQIOAUMDNHFE2', name: 'Alley Shawarma Poutine' },
+  half: { id: 'LEV57OM5GZJJDXG77M5Y2TIL', name: 'Alley Shawarma on Half and Half' },
+};
 
-const orderUrlFor = (store) =>
-  `https://shawarmaalley.square.site/s/order?location=${store.squareLocationId}&item=${SQUARE_WRAP_ITEM_ID}`;
+const orderUrlFor = (store, item) =>
+  `https://shawarmaalley.square.site/s/order?location=${store.squareLocationId}&item=${item.id}`;
+
+const KINDS = [
+  { id: 'wrap', name: 'Wrap' },
+  { id: 'plate', name: 'Plate' },
+];
 
 const THUMB_CLASS = 'h-14 w-14 transition-transform duration-200 group-hover:scale-110 md:h-16 md:w-16';
 const NO_SAUCE = { id: 'none', name: 'No sauce' };
@@ -95,8 +120,13 @@ const PillOption = ({ group, value, checked, disabled, onChange, tone = 'amber',
 );
 
 const BuildYourShawarma = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  // A wrap or a plate; `?build=plate` opens straight onto the plate.
+  const [kind, setKind] = useState(() => (searchParams.get('build') === 'plate' ? 'plate' : 'wrap'));
+  // What the plate is served on: one base, or two for a half and half.
+  const [baseIds, setBaseIds] = useState([]);
   const [proteinId, setProteinId] = useState(null);
-  const [sizeId, setSizeId] = useState('regular');
+  const [sizeId, setSizeId] = useState(kind === 'plate' ? 'medium' : 'regular');
   // Veggies and sauces in the order they went on, so the newest lands on top.
   const [picked, setPicked] = useState([]);
   const [sauceIds, setSauceIds] = useState([]);
@@ -110,7 +140,6 @@ const BuildYourShawarma = () => {
   const [menu, setMenu] = useState(null);
   const [checkout, setCheckout] = useState({ status: 'idle' });
   const [placed, setPlaced] = useState(null);
-  const [searchParams, setSearchParams] = useSearchParams();
   const eventCount = useRef(0);
   const stageRef = useRef(null);
   const { currentLocation, setCurrentLocation, locations } = useLocationContext();
@@ -158,8 +187,11 @@ const BuildYourShawarma = () => {
     });
   }, []);
 
+  const isPlate = kind === 'plate';
+  const sizes = isPlate ? PLATE_SIZES : SIZES;
+  const bases = baseIds.map((id) => PLATE_BASES.find((item) => item.id === id));
   const protein = PROTEINS.find((item) => item.id === proteinId) || null;
-  const size = SIZES.find((item) => item.id === sizeId);
+  const size = sizes.find((item) => item.id === sizeId) || sizes[0];
   const veggies = picked.map(({ id, delay }) => ({ ingredient: VEGGIES.find((item) => item.id === id), delay }));
   const sauces = sauceIds.map((id) => SAUCES.find((item) => item.id === id));
   const heat = HEAT_LEVELS.find((level) => level.id === heatId) || null;
@@ -167,11 +199,20 @@ const BuildYourShawarma = () => {
   const isBuilding = mode === 'build';
   const allPicked = picked.length === VEGGIES.length;
 
-  const upcharge = (group, id) => menu?.prices?.[group]?.[id] ?? 0;
-  const priceLabel = (group, id) => (upcharge(group, id) > 0 ? `+${formatMoney(upcharge(group, id), menu.currency)}` : null);
+  // Which Square item this is: the wrap, or the plate for these bases.
+  let itemKey = 'wrap';
+  if (isPlate) itemKey = baseIds.length === 2 ? 'half' : baseIds[0];
+  const squareItem = SQUARE_ITEMS[itemKey];
+  // The plates' prices only come back from Square once the plates are set up in our checkout.
+  const prices = isPlate ? menu?.plates?.[itemKey] ?? null : menu;
+  const checkoutReady = isPlate ? Boolean(menu?.plates) : menu !== null;
+
+  const upcharge = (group, id) => prices?.prices?.[group]?.[id] ?? 0;
+  const priceLabel = (group, id) => (upcharge(group, id) > 0 ? `+${formatMoney(upcharge(group, id), prices.currency ?? menu.currency)}` : null);
+  const basePrice = (id) => (menu?.plates?.[id] ? formatMoney(menu.plates[id].base, menu.currency) : null);
   const total =
-    menu && protein
-      ? menu.base +
+    prices && protein && (!isPlate || bases.length)
+      ? prices.base +
         upcharge('size', sizeId) +
         upcharge('protein', proteinId) +
         picked.reduce((sum, { id }) => sum + upcharge('veggies', id), 0) +
@@ -179,16 +220,50 @@ const BuildYourShawarma = () => {
         (heatId ? upcharge('heat', heatId) : 0)
       : null;
 
-  const wrapHint = () => {
-    if (!protein) return 'Choose a protein to wrap it up.';
-    if (!sauceChosen) return 'Pick a sauce, or No sauce, to wrap it up.';
+  const finish = isPlate ? 'box it up' : 'wrap it up';
+  const finishHint = () => {
+    if (isPlate && !bases.length) return `Choose a base to ${finish}.`;
+    if (!protein) return `Choose a protein to ${finish}.`;
+    if (!sauceChosen) return `Pick a sauce, or No sauce, to ${finish}.`;
     if (total !== null) return `${formatMoney(total, menu.currency)} plus tax`;
-    return 'We’ll roll it up for you.';
+    return isPlate ? 'We’ll box it up for you.' : 'We’ll roll it up for you.';
   };
 
-  const announce = (kind, text, spoken, color) => {
+  const announce = (type, text, spoken, color) => {
     eventCount.current += 1;
-    setEvent({ id: eventCount.current, kind, text, spoken, color });
+    setEvent({ id: eventCount.current, kind: type, text, spoken, color });
+  };
+
+  const chooseKind = (next) => {
+    if (!isBuilding || next === kind) return;
+    setKind(next);
+    // Wraps come in Regular and Large, plates in Medium and Large.
+    setSizeId((id) => {
+      if (id === 'large') return 'large';
+      return next === 'plate' ? 'medium' : 'regular';
+    });
+    setCheckout({ status: 'idle' });
+    announce('size', next === 'plate' ? 'Building a plate' : 'Building a wrap', `Building a ${next}`, '#FFC107');
+  };
+
+  // One base, or two of fries, rice and salad for a half and half; poutine comes on its own.
+  const toggleBase = (item) => {
+    if (!isBuilding) return;
+    if (baseIds.includes(item.id)) {
+      setBaseIds(baseIds.filter((id) => id !== item.id));
+      announce('remove', `${item.name} removed`, `${item.name} removed`, item.color);
+      return;
+    }
+    const keepsCompany = !item.alone && !bases.some((base) => base.alone);
+    // A third pick takes the place of the first, so there are never more than two.
+    const next = keepsCompany ? [...baseIds, item.id].slice(-2) : [item.id];
+    setBaseIds(next);
+    if (next.length === 2) {
+      const names = next.map((id) => PLATE_BASES.find((base) => base.id === id).name);
+      announce('add', `Half ${names[0].toLowerCase()}, half ${names[1].toLowerCase()}`, `Half ${names[0]}, half ${names[1]}`, item.color);
+    } else {
+      announce('add', `+ ${item.name}`, `${item.name} added`, item.color);
+    }
   };
 
   const chooseProtein = (item) => {
@@ -204,7 +279,7 @@ const BuildYourShawarma = () => {
   const chooseSize = (item) => {
     if (!isBuilding) return;
     setSizeId(item.id);
-    announce('size', `${item.name} wrap`, `${item.name} size`, '#FFC107');
+    announce('size', `${item.name} ${kind}`, `${item.name} size`, '#FFC107');
   };
 
   const toggleVeggie = (item) => {
@@ -276,6 +351,8 @@ const BuildYourShawarma = () => {
     setCheckout({ status: 'pending' });
     try {
       const url = await startCheckout({
+        kind,
+        bases: isPlate ? baseIds : [],
         location: currentLocation.squareLocationId,
         size: sizeId,
         protein: proteinId,
@@ -290,17 +367,18 @@ const BuildYourShawarma = () => {
     }
   };
 
-  const handleRolled = useCallback(() => setMode('done'), []);
-  const handleUnrolled = useCallback(() => setMode('build'), []);
+  const handleFinished = useCallback(() => setMode('done'), []);
+  const handleReopened = useCallback(() => setMode('build'), []);
 
-  const editWrap = () => {
+  const editBuild = () => {
     setCheckout({ status: 'idle' });
     setMode('unrolling');
   };
 
   const startOver = () => {
+    setBaseIds([]);
     setProteinId(null);
-    setSizeId('regular');
+    setSizeId(isPlate ? 'medium' : 'regular');
     setPicked([]);
     setSauceIds([]);
     setHeatId(null);
@@ -311,9 +389,17 @@ const BuildYourShawarma = () => {
     setResetKey((key) => key + 1);
   };
 
+  // Plates get a base step first, so their steps after it are one number later.
+  const step = (n) => (isPlate ? n + 1 : n);
+  const sizeName = size.id === 'large' ? 'Large ' : '';
+  const title = isPlate ? `${sizeName}${plateTitle(protein, bases)}` : `${sizeName}${protein?.wrapName ?? ''}`;
+  const stageProps = { protein, veggies, sauces, heat, size: sizeId, mode, event, resetKey };
+  const stageClass = 'h-[min(46vh,calc(100vw-2rem))] lg:aspect-square lg:h-auto lg:max-h-[calc(100vh-9rem)]';
+
   return (
     <div className="min-h-screen bg-neutral-50 pb-16 pt-20 md:pt-24 lg:pb-24 lg:pt-28">
       <WrapArtDefs />
+      <PlateArtDefs />
       <p className="sr-only" aria-live="polite">
         {event?.spoken}
       </p>
@@ -349,31 +435,46 @@ const BuildYourShawarma = () => {
 
         <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-x-12 xl:gap-x-16">
           <div className="mb-4 lg:col-start-2 lg:row-start-1 lg:mb-8">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-800">Wrap Builder</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-800">Shawarma Builder</p>
             <h1 className="mt-2 text-3xl text-neutral-900 md:text-4xl lg:text-5xl">Build Your Shawarma</h1>
             <p className="mt-3 max-w-xl text-neutral-600">
-              Pick your protein, pile on the veggies and watch your wrap come together.
+              {isPlate
+                ? 'Pick your base and protein, pile on the toppings and watch your plate come together.'
+                : 'Pick your protein, pile on the veggies and watch your wrap come together.'}
             </p>
+            <div role="radiogroup" aria-label="Wrap or plate" className="mt-4 inline-flex rounded-full bg-white p-1 shadow-sm ring-1 ring-neutral-200">
+              {KINDS.map((item) => (
+                <label
+                  key={item.id}
+                  className={`cursor-pointer select-none rounded-full px-6 py-2 text-sm font-semibold transition-colors duration-200 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-500 ${
+                    item.id === kind ? 'bg-primary-500 text-neutral-900 shadow-sm' : 'text-neutral-600 hover:text-neutral-900'
+                  } ${isBuilding ? '' : 'pointer-events-none opacity-60'}`}
+                >
+                  <input
+                    type="radio"
+                    name="kind"
+                    value={item.id}
+                    checked={item.id === kind}
+                    disabled={!isBuilding}
+                    onChange={() => chooseKind(item.id)}
+                    className="sr-only"
+                  />
+                  {item.name}
+                </label>
+              ))}
+            </div>
           </div>
 
-          {/* Sticky on phones too, so the wrap stays in view while scrolling the options. */}
+          {/* Sticky on phones too, so the food stays in view while scrolling the options. */}
           <div
             ref={stageRef}
             className="sticky top-16 z-20 -mx-4 bg-neutral-50 px-4 pb-4 pt-2 md:top-20 md:-mx-8 md:px-8 lg:top-28 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:self-start lg:px-0 lg:pb-0 lg:pt-0"
           >
-            <WrapStage
-              protein={protein}
-              veggies={veggies}
-              sauces={sauces}
-              heat={heat}
-              size={sizeId}
-              mode={mode}
-              event={event}
-              resetKey={resetKey}
-              onRolled={handleRolled}
-              onUnrolled={handleUnrolled}
-              className="h-[min(46vh,calc(100vw-2rem))] lg:aspect-square lg:h-auto lg:max-h-[calc(100vh-9rem)]"
-            />
+            {isPlate ? (
+              <PlateStage {...stageProps} bases={bases} onClosed={handleFinished} onOpened={handleReopened} className={stageClass} />
+            ) : (
+              <WrapStage {...stageProps} onRolled={handleFinished} onUnrolled={handleReopened} className={stageClass} />
+            )}
           </div>
 
           <div className="lg:col-start-2 lg:row-start-2">
@@ -382,8 +483,11 @@ const BuildYourShawarma = () => {
                 <OrderSummary
                   key="summary"
                   cardRef={revealSummary}
+                  noun={kind}
+                  title={title}
+                  menuItemName={squareItem.name}
+                  bases={bases}
                   protein={protein}
-                  size={size}
                   veggies={veggies.map(({ ingredient }) => ingredient)}
                   sauces={sauces}
                   heat={heat}
@@ -394,11 +498,10 @@ const BuildYourShawarma = () => {
                   stores={locations}
                   onStoreChange={chooseStore}
                   checkout={checkout}
-                  // Prices only load when our Square checkout is reachable.
-                  checkoutReady={menu !== null}
+                  checkoutReady={checkoutReady}
                   onOrder={placeOrder}
-                  fallbackUrl={orderUrlFor(currentLocation)}
-                  onEdit={editWrap}
+                  fallbackUrl={orderUrlFor(currentLocation, squareItem)}
+                  onEdit={editBuild}
                   onStartOver={startOver}
                 />
               ) : (
@@ -409,8 +512,32 @@ const BuildYourShawarma = () => {
                   exit={{ opacity: 0, y: -12 }}
                   className="space-y-8 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-neutral-200 md:p-7"
                 >
+                  {isPlate && (
+                    <section>
+                      <StepHeading number={1} title="Choose your base">
+                        <span className="text-right text-xs font-medium text-neutral-500">Pick two for half &amp; half</span>
+                      </StepHeading>
+                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        {PLATE_BASES.map((item) => (
+                          <OptionCard
+                            key={item.id}
+                            type="checkbox"
+                            group="base"
+                            item={item}
+                            detail={item.description}
+                            price={basePrice(item.id)}
+                            thumb={<BaseThumb base={item} className={THUMB_CLASS} />}
+                            checked={baseIds.includes(item.id)}
+                            disabled={!isBuilding}
+                            onChange={() => toggleBase(item)}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
                   <section>
-                    <StepHeading number={1} title="Choose your protein">
+                    <StepHeading number={step(1)} title="Choose your protein">
                       <span className="text-xs font-medium text-neutral-500">Pick one</span>
                     </StepHeading>
                     <div role="radiogroup" aria-label="Protein" className="mt-4 grid grid-cols-3 gap-3">
@@ -431,7 +558,7 @@ const BuildYourShawarma = () => {
                     <div className="mt-4 flex flex-wrap items-center gap-3">
                       <span className="text-sm font-semibold text-neutral-800">Size</span>
                       <div role="radiogroup" aria-label="Size" className="flex gap-2">
-                        {SIZES.map((item) => (
+                        {sizes.map((item) => (
                           <PillOption
                             key={item.id}
                             group="size"
@@ -451,7 +578,7 @@ const BuildYourShawarma = () => {
                   </section>
 
                   <section>
-                    <StepHeading number={2} title="Add your veggies">
+                    <StepHeading number={step(2)} title={isPlate ? 'Add your toppings' : 'Add your veggies'}>
                       <div className="flex gap-4 text-xs font-semibold">
                         <button
                           type="button"
@@ -487,7 +614,7 @@ const BuildYourShawarma = () => {
                   </section>
 
                   <section>
-                    <StepHeading number={3} title="Pick your sauce">
+                    <StepHeading number={step(3)} title="Pick your sauce">
                       <span className="text-xs font-medium text-neutral-500">Mix and match</span>
                     </StepHeading>
                     <div className="mt-4 grid grid-cols-3 gap-3">
@@ -551,13 +678,17 @@ const BuildYourShawarma = () => {
                     <button
                       type="button"
                       onClick={() => setMode('rolling')}
-                      disabled={!protein || !sauceChosen || !isBuilding}
+                      disabled={!protein || !sauceChosen || (isPlate && !bases.length) || !isBuilding}
                       className="group flex w-full items-center justify-center gap-3 rounded-full bg-primary-500 px-8 py-4 text-lg font-semibold text-neutral-900 shadow-lg shadow-primary-500/30 transition-colors duration-300 hover:bg-primary-600 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500 disabled:shadow-none"
                     >
-                      <FaMagic className="transition-transform duration-300 group-hover:rotate-12" />
-                      {mode === 'rolling' ? 'Wrapping…' : 'Wrap it up'}
+                      {isPlate ? (
+                        <FaBox className="transition-transform duration-300 group-hover:-rotate-6" />
+                      ) : (
+                        <FaMagic className="transition-transform duration-300 group-hover:rotate-12" />
+                      )}
+                      {mode === 'rolling' ? (isPlate ? 'Closing the box…' : 'Wrapping…') : isPlate ? 'Box it up' : 'Wrap it up'}
                     </button>
-                    <p className="mt-2 text-center text-xs text-neutral-500">{wrapHint()}</p>
+                    <p className="mt-2 text-center text-xs text-neutral-500">{finishHint()}</p>
                   </div>
                 </motion.div>
               )}

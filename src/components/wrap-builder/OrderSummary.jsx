@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { FaArrowRight, FaExclamationTriangle, FaMagic, FaPen, FaPepperHot, FaRedo, FaSpinner, FaStore } from 'react-icons/fa';
 import { IngredientThumb } from './IngredientArt';
+import { BaseThumb } from './PlateArt';
 import { SauceThumb } from './SauceArt';
 import { HOT_SAUCE_COLOR } from './ingredients';
 import { formatMoney } from './orderApi';
@@ -16,12 +17,16 @@ const Chip = ({ thumb, children }) => (
   </li>
 );
 
-// The finished wrap, where the store is picked and checkout starts. Without our Square checkout
-// (`checkoutReady` false), Order Online opens the wrap on the Square Online menu instead.
+// The finished wrap or plate (`noun`), where the store is picked and checkout starts. Without our
+// Square checkout (`checkoutReady` false), Order Online opens `menuItemName` on the Square Online
+// menu instead.
 const OrderSummary = ({
   cardRef,
+  noun,
+  title,
+  menuItemName,
+  bases = [],
   protein,
-  size,
   veggies,
   sauces,
   heat,
@@ -49,14 +54,16 @@ const OrderSummary = ({
       className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-neutral-200 md:p-8"
     >
       <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary-800">
-        <FaMagic /> Your wrap is ready
+        <FaMagic /> Your {noun} is ready
       </p>
-      <h2 className="mt-3 text-3xl text-neutral-900">
-        {size.id === 'large' ? 'Large ' : ''}
-        {protein.wrapName}
-      </h2>
+      <h2 className="mt-3 text-3xl text-neutral-900">{title}</h2>
 
       <ul className="mt-5 flex flex-wrap gap-2">
+        {bases.map((base) => (
+          <Chip key={base.id} thumb={<BaseThumb base={base} className="h-6 w-6" />}>
+            {base.name}
+          </Chip>
+        ))}
         {[protein, ...veggies].map((item) => (
           <Chip key={item.id} thumb={<IngredientThumb ingredient={item} className="h-6 w-6" />}>
             {item.name}
@@ -74,7 +81,9 @@ const OrderSummary = ({
         )}
         {noSauce && <Chip thumb={<SauceThumb className="h-6 w-6" />}>No sauce</Chip>}
       </ul>
-      {!veggies.length && <p className="mt-3 text-sm text-neutral-500">No veggies this time.</p>}
+      {!veggies.length && (
+        <p className="mt-3 text-sm text-neutral-500">{noun === 'plate' ? 'No toppings this time.' : 'No veggies this time.'}</p>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-neutral-50 px-4 py-3">
         <label className="flex items-center gap-2 text-sm text-neutral-700">
@@ -104,7 +113,7 @@ const OrderSummary = ({
         <div role="alert" className="mt-4 flex gap-3 rounded-2xl bg-red-50 p-4 text-sm text-red-900 ring-1 ring-red-200">
           <FaExclamationTriangle className="mt-0.5 shrink-0" />
           <p>
-            <span className="font-semibold">We couldn’t open checkout just now.</span> You can still order this wrap
+            <span className="font-semibold">We couldn’t open checkout just now.</span> You can still order this {noun}
             from our{' '}
             <a href={fallbackUrl} className="font-semibold underline hover:text-red-700">
               online menu
@@ -138,13 +147,13 @@ const OrderSummary = ({
           disabled={pending}
           className="flex flex-1 items-center justify-center gap-2 rounded-full border-2 border-neutral-200 px-6 py-3 font-semibold text-neutral-800 transition-colors duration-300 hover:border-neutral-300 hover:bg-neutral-50 disabled:opacity-60"
         >
-          <FaPen size={13} /> Edit my wrap
+          <FaPen size={13} /> Edit my {noun}
         </button>
       </div>
       <p className="mt-3 text-xs text-neutral-500">
         {checkoutReady
           ? `You’ll pay on Square’s secure checkout, then pick it up at our ${store.name} store.`
-          : `Order Online opens the Shawarma Wrap at our ${store.name} store. Choose the same options there to check out.`}
+          : `Order Online opens the ${menuItemName} at our ${store.name} store. Choose the same options there to check out.`}
       </p>
 
       <button

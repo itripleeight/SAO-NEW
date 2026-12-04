@@ -1,7 +1,7 @@
-// Square checkout for the website's wrap builder (src/pages/BuildYourShawarma.jsx).
+// Square checkout for the website's wrap and plate builder (src/pages/BuildYourShawarma.jsx).
 //
-//   GET  /api/wrap/menu?location=<id>  prices of the wrap's options, from the Square catalog
-//   POST /api/wrap/checkout            creates a Square checkout link for the wrap and returns its URL
+//   GET  /api/wrap/menu?location=<id>  prices of the wrap's and plates' options, from the Square catalog
+//   POST /api/wrap/checkout            creates a Square checkout link for the wrap or plate and returns its URL
 //
 // Firebase Hosting sends /api/wrap/** here (firebase.json); in development the Vite dev server
 // proxies it to the Functions emulator. Setup steps are in SQUARE_SETUP.md.
@@ -10,7 +10,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { defineInt, defineSecret, defineString } from 'firebase-functions/params';
 import * as logger from 'firebase-functions/logger';
 import { createSquareClient } from './square.js';
-import { STORES, WrapOrderError, buildWrapOrder, loadWrapCatalog, menuPrices } from './wrap.js';
+import { STORES, WrapOrderError, buildOrder, loadPlateCatalogs, loadWrapCatalog, menuPrices, plateFor } from './wrap.js';
 
 const squareAccessToken = defineSecret('SQUARE_ACCESS_TOKEN');
 const squareEnvironment = defineString('SQUARE_ENVIRONMENT', {
@@ -42,6 +42,24 @@ const getCatalog = async (square) => {
   const catalog = await loadWrapCatalog(square, squareWrapItemId.value());
   cachedCatalog = { key, loadedAt: Date.now(), catalog };
   return catalog;
+};
+
+// Plates are optional: an account without the plate items still sells wraps, and the builder
+// links plates to the Square Online menu instead.
+let cachedPlates = null;
+
+const getPlates = async (square) => {
+  if (cachedPlates?.key === square.environment && Date.now() - cachedPlates.loadedAt < CATALOG_TTL_MS) {
+    return cachedPlates.plates;
+  }
+  let plates = null;
+  try {
+    plates = await loadPlateCatalogs(square);
+  } catch (error) {
+    logger.warn('Plates are unavailable for checkout', error);
+  }
+  cachedPlates = { key: square.environment, loadedAt: Date.now(), plates };
+  return plates;
 };
 
 // Real orders go to the store the customer picked. The sandbox only has its own test location,
@@ -93,23 +111,40 @@ export const wrapOrders = onRequest({ secrets: [squareAccessToken], maxInstances
     const catalog = await getCatalog(square);
 
     if (req.method === 'GET' && req.path.endsWith('/menu')) {
+      const location = String(req.query.location || '');
+      const plates = await getPlates(square);
       res.set('Cache-Control', 'public, max-age=300');
-      res.json(menuPrices(catalog, String(req.query.location || '')));
+      res.json({
+        ...menuPrices(catalog, location),
+        ...(plates && {
+          plates: Object.fromEntries(Object.entries(plates).map(([key, plate]) => [key, menuPrices(plate, location)])),
+        }),
+      });
       return;
     }
 
     if (req.method === 'POST' && req.path.endsWith('/checkout')) {
+      const isPlate = req.body?.kind === 'plate';
+      let itemCatalog = catalog;
+      if (isPlate) {
+        const plates = await getPlates(square);
+        if (!plates) {
+          res.status(503).json({ error: 'Online checkout for plates is not set up yet.' });
+          return;
+        }
+        itemCatalog = plates[plateFor(req.body.bases)];
+      }
       const storeId = String(req.body?.location || '');
       const locationId = await locationFor(square, storeId);
       // Bring the customer back to the builder, on whichever of our sites they came from.
       const site = origins.includes(origin) ? origin : origins.find((value) => value.startsWith('https://')) || origins[0];
       const { payment_link: link } = await square.createPaymentLink({
         idempotency_key: randomUUID(),
-        order: buildWrapOrder(catalog, req.body, { locationId, prepMinutes: pickupPrepMinutes.value() }),
+        order: buildOrder(itemCatalog, req.body, { locationId, prepMinutes: pickupPrepMinutes.value() }),
         checkout_options: {
-          redirect_url: `${site}/build-your-shawarma?order=placed&store=${storeId}`,
+          redirect_url: `${site}/build-your-shawarma?order=placed&store=${storeId}${isPlate ? '&build=plate' : ''}`,
         },
-        payment_note: 'Built with the wrap builder on the website',
+        payment_note: `Built with the ${isPlate ? 'plate' : 'wrap'} builder on the website`,
       });
       res.json({ url: link.url });
       return;

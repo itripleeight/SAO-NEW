@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:share": "vite build --config vite.share.config.js",
     "deploy:pages": "node scripts/deploy-pages.mjs",
+    "photos:cut": "node scripts/cut-wrap-photos.mjs",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
     "functions:dev": "firebase emulators:start --only functions",
@@ -38,6 +39,7 @@
     "eslint-plugin-react-refresh": "^0.4.3",
     "firebase-tools": "^14.11.1",
     "postcss": "^8.4.31",
+    "sharp": "^0.33.5",
     "tailwindcss": "^3.3.3",
     "vite": "^5.1.3"
   }

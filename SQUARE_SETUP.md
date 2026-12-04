@@ -1,17 +1,22 @@
-# Square checkout for the wrap builder
+# Square checkout for the wrap and plate builder
 
-When a customer finishes building a wrap at `/build-your-shawarma` and clicks **Order Online**, the
-site creates the order in Square for the store they picked (their nearest store by default) and
-sends them to Square's secure checkout with the wrap already in it. They only enter their contact
-details and pay. The order arrives at that store as a pickup order.
+When a customer finishes building a wrap or a plate at `/build-your-shawarma` and clicks **Order
+Online**, the site creates the order in Square for the store they picked (their nearest store by
+default) and sends them to Square's secure checkout with it already in the cart. They only enter
+their contact details and pay. The order arrives at that store as a pickup order.
 
 How it fits together:
 
 - `functions/` holds a small Firebase Cloud Function (`wrapOrders`). It reads the "Shawarma Wrap"
-  item and its options and prices from your Square catalog, and creates the checkout link.
+  item, the plate items and their options and prices from your Square catalog, and creates the
+  checkout link.
+- Each plate base is its own Square item: "Alley Shawarma on Fries", "on Rice", "on Ice (Salad)",
+  "Poutine", and "on Half and Half" for any two of rice, fries and salad (its First Side and Second
+  Side). They're found by name. If the plates can't be found, wraps still check out, and plates
+  link to your Square Online menu instead.
 - `functions/wrap.js` maps each builder choice to its name on your Square menu (for example
   `gyro` → "Gyro Meat"). If an option is renamed in Square, update it there.
-- The builder shows Square's prices and a running total, and falls back to the wrap on your Square
+- The builder shows Square's prices and a running total, and falls back to the item on your Square
   Online menu if checkout can't start.
 
 Everything starts in Square's **sandbox**: fake money, fake orders, nothing reaches your stores.
@@ -24,7 +29,7 @@ Everything starts in Square's **sandbox**: fake money, fake orders, nothing reac
    Credentials page.
 3. Paste it into `functions/.secret.local` after `SQUARE_ACCESS_TOKEN=`. Keep this file to yourself.
    It never gets deployed or committed.
-4. Create a test copy of the Shawarma Wrap in the sandbox:
+4. Create test copies of the Shawarma Wrap and the plates in the sandbox:
 
    ```bash
    npm --prefix functions run seed:sandbox
@@ -40,7 +45,7 @@ Everything starts in Square's **sandbox**: fake money, fake orders, nothing reac
    npm run dev
    ```
 
-6. Open <http://localhost:5173/build-your-shawarma>, build a wrap, and click **Order Online**. Square's
+6. Open <http://localhost:5173/build-your-shawarma>, build a wrap (or switch to **Plate**), and click **Order Online**. Square's
    sandbox checkout opens. Pay with a sandbox test card such as `4111 1111 1111 1111`, any future
    expiry date and CVV `111` ([more test values](https://developer.squareup.com/docs/devtools/sandbox/payments)).
 7. You land back on the builder with a "Thanks, your order is in!" message. To see the order, open
@@ -78,11 +83,11 @@ In the sandbox every order goes to the sandbox's own test location, whichever st
 
 ## Good to know
 
-- **Menu changes:** prices update by themselves. If you rename or remove one of the wrap's options in
-  Square, checkout stops for that wrap and customers get the link to your Square menu instead, so a
+- **Menu changes:** prices update by themselves. If you rename or remove one of the options in
+  Square, checkout stops for that item and customers get the link to your Square menu instead, so a
   wrong order never goes through. Fix it by matching the name in `functions/wrap.js`.
-- **Only the wrap:** Square's checkout page only holds what was built, so customers can't add drinks or
-  sides there. A drinks-and-sides step in the builder would cover that.
+- **Only what was built:** Square's checkout page only holds the wrap or plate, so customers can't add
+  drinks or sides there. A drinks-and-sides step in the builder would cover that.
 - **Tips** are off. To offer them, add `allow_tipping: true` to `checkout_options` in `functions/index.js`.
 - **Pickup time:** orders are marked ready in `PICKUP_PREP_MINUTES` (15 by default) in `functions/.env`.
 - **Tests:** `npm run functions:test` checks the order building against a fake Square, with no account needed.

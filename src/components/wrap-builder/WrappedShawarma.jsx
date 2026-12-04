@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { IngredientPiece } from './IngredientArt';
-import { BREAD } from './ingredients';
+import { BREAD, BREAD_BASE } from './ingredients';
 import { seededRandom } from './geometry';
 
 // The finished wrap is drawn lying flat around (0, 0), with the same footprint the rolled bread
@@ -89,8 +89,10 @@ const WrappedShawarma = ({ protein, veggies, sauceColors, reduceMotion }) => {
         >
           <ellipse cy="62" rx="200" ry="15" fill="#120a05" opacity="0.5" filter="url(#wb-blur)" />
 
-          {/* Grilled bread */}
-          <path d={BODY} fill="url(#wb-roll)" />
+          {/* The real bread's texture, toasted golden by the grill press */}
+          <path d={BODY} fill={BREAD_BASE} />
+          <path d={BODY} fill="url(#wb-bread-texture-centred)" />
+          <path d={BODY} fill="url(#wb-roll)" opacity="0.55" />
           <g clipPath="url(#wb-wrap-body)" stroke="#8A5524" strokeWidth="7" strokeLinecap="round" opacity="0.26">
             {GRILL_MARKS.map((x) => (
               <path key={x} d={`M${x},-52 L${x - 26},52`} />
@@ -98,7 +100,7 @@ const WrappedShawarma = ({ protein, veggies, sauceColors, reduceMotion }) => {
           </g>
 
           {/* Open end */}
-          <ellipse cx="180" rx="18" ry="46" fill="#EDCF96" stroke="#C89650" strokeWidth="2" />
+          <ellipse cx="180" rx="18" ry="46" fill="#DCC8A0" stroke="#A88B5C" strokeWidth="2" />
           <ellipse cx="181" rx="13.5" ry="40" fill="#4A2A15" />
           <g clipPath="url(#wb-wrap-face)">
             {crumbs.map((crumb) => (

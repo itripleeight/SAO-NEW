@@ -1,8 +1,9 @@
 import React from 'react';
 import { blobPath, blobPoints, closedCurve, seededRandom } from './geometry';
+import { PIECE_PHOTOS } from './photoPieces';
 
-// Every piece is drawn around (0, 0) at thumbnail scale. The stage and the picker thumbnails
-// place, rotate and scale them, so one drawing serves both.
+// Every piece, drawn or photographed, sits around (0, 0) at thumbnail scale. The stage and the
+// picker thumbnails place, rotate and scale them, so one piece serves both.
 
 // Gradients and shadows shared by every wrap-builder SVG on the page. Rendered once and kept
 // off-screen (not display:none, which stops some browsers from painting the gradients).
@@ -13,11 +14,6 @@ export const WrapArtDefs = () => (
         <stop offset="0" stopColor="#FAD27E" />
         <stop offset="0.55" stopColor="#ECA74A" />
         <stop offset="1" stopColor="#D88834" />
-      </radialGradient>
-      <radialGradient id="wb-beef" cx="0.45" cy="0.4">
-        <stop offset="0" stopColor="#A65F38" />
-        <stop offset="0.55" stopColor="#84421F" />
-        <stop offset="1" stopColor="#6A3218" />
       </radialGradient>
       <radialGradient id="wb-gyro" cx="0.45" cy="0.4">
         <stop offset="0" stopColor="#C68C6C" />
@@ -94,7 +90,6 @@ const meatSlices = ({ seed, width, height, wobble, taper, squareness }) => {
 };
 
 const CHICKEN = meatSlices({ seed: 11, width: [14, 22], height: [7, 11], wobble: 0.42, taper: 0.2 });
-const BEEF = meatSlices({ seed: 23, width: [13, 21], height: [5, 7.5], wobble: 0.44, taper: 0.3 });
 // Gyro is shaved off a cone in wide, flat strips, so its slices are boxier.
 const GYRO = meatSlices({ seed: 37, width: [18, 24], height: [8, 11], wobble: 0.14, taper: 0.1, squareness: 0.55 });
 
@@ -119,10 +114,6 @@ const Meat = ({ slices, variant, fill, rim, grain, speck, shine }) => {
 
 const Chicken = ({ variant }) => (
   <Meat slices={CHICKEN} variant={variant} fill="url(#wb-chicken)" rim="#A4551D" grain="#B8682A" speck="#9C2F0A" shine="#FFEBB8" />
-);
-
-const Beef = ({ variant }) => (
-  <Meat slices={BEEF} variant={variant} fill="url(#wb-beef)" rim="#2E1307" grain="#4A200E" speck="#2A1004" shine="#C98458" />
 );
 
 const Gyro = ({ variant }) => (
@@ -271,7 +262,6 @@ const Turnip = ({ variant }) => {
 
 const ART = {
   chicken: Chicken,
-  beef: Beef,
   gyro: Gyro,
   lettuce: Lettuce,
   tomato: Tomato,
@@ -281,7 +271,13 @@ const ART = {
   turnips: Turnip,
 };
 
+// Fillings with kitchen photos (photoPieces.js) use those; the rest are still drawn.
 export const IngredientPiece = ({ id, variant = 0 }) => {
+  const photos = PIECE_PHOTOS[id];
+  if (photos) {
+    const { src, w, h } = photos[variant % photos.length];
+    return <image href={`${import.meta.env.BASE_URL}${src}`} x={-w / 2} y={-h / 2} width={w} height={h} />;
+  }
   const Art = ART[id];
   return <Art variant={variant} />;
 };

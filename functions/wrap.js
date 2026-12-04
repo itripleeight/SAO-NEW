@@ -1,4 +1,4 @@
-// Turns a wrap built on the website into a Square order, using the "Shawarma Wrap" item and its
+// Turns a wrap or plate built on the website into a Square order, using the matching item and its
 // options from the restaurant's Square catalog. Pure functions, so they can be tested offline.
 
 export const WRAP_ITEM_NAME = 'Shawarma Wrap';
@@ -44,6 +44,31 @@ export const WRAP_MENU = {
   },
 };
 
+// Each plate base is its own Square item, and any two of rice, fries and salad are the half and
+// half. They all share the same option lists, which differ from the wrap's.
+export const PLATE_ITEMS = {
+  fries: 'Alley Shawarma on Fries',
+  rice: 'Alley Shawarma on Rice',
+  salad: 'Alley Shawarma on Ice (Salad)',
+  poutine: 'Alley Shawarma Poutine',
+  half: 'Alley Shawarma on Half and Half',
+};
+
+export const PLATE_MENU = {
+  size: { choices: { medium: 'Medium', large: 'Large' } },
+  protein: WRAP_MENU.protein,
+  veggies: { choices: WRAP_MENU.veggies.choices },
+  sauces: WRAP_MENU.sauces,
+  heat: WRAP_MENU.heat,
+};
+
+// The half and half's two sides come from two lists with the same options, so they're found by
+// the lists' names.
+export const HALF_SIDES = {
+  lists: ['First Side', 'Second Side'],
+  choices: { rice: 'Rice', fries: 'Fries', salad: 'Garden Salad' },
+};
+
 // The real stores' Square location IDs. Orders can only go to these.
 export const STORES = {
   LMF4W6WW67SV9: 'Georgetown',
@@ -65,8 +90,9 @@ const norm = (name = '') => name.trim().replace(/\s+/g, ' ').toLowerCase();
 const mapValues = (object, fn) => Object.fromEntries(Object.entries(object).map(([key, value]) => [key, fn(value, key)]));
 const cents = (money) => Number(money?.amount ?? 0);
 
-// Builds the lookup the order and menu calls use, from a CatalogItem and its related objects.
-export const resolveWrapCatalog = (item, relatedObjects = []) => {
+// Builds the lookup the order and menu calls use, from a CatalogItem and its related objects:
+// where to find each of `menu`'s groups, and the half and half's `sides` when there are any.
+const resolveCatalog = (item, relatedObjects, menu, sides = null) => {
   const enabledListIds = new Set(
     (item.item_data?.modifier_list_info || [])
       .filter((info) => info.enabled !== false)
@@ -79,8 +105,10 @@ export const resolveWrapCatalog = (item, relatedObjects = []) => {
 
   const groups = {};
   const missing = [];
+  // The first size listed is the one the item's own price is for.
+  const baseSize = Object.keys(menu.size.choices)[0];
 
-  for (const [group, spec] of Object.entries(WRAP_MENU)) {
+  for (const [group, spec] of Object.entries(menu)) {
     const wanted = Object.values(spec.choices).map(norm);
     const list = lists.find((candidate) => {
       const names = new Set(modifiersOf(candidate).map((modifier) => norm(modifier.modifier_data?.name)));
@@ -103,11 +131,11 @@ export const resolveWrapCatalog = (item, relatedObjects = []) => {
       const byName = new Map(variations.map((variation) => [norm(variation.item_variation_data?.name), variation]));
       const sizes = mapValues(spec.choices, (name) => byName.get(norm(name)));
       if (Object.values(sizes).every(Boolean)) {
-        const regular = cents(sizes.regular.item_variation_data.price_money);
+        const base = cents(sizes[baseSize].item_variation_data.price_money);
         groups.size = {
           kind: 'variation',
           ids: mapValues(sizes, (variation) => variation.id),
-          prices: mapValues(sizes, (variation) => cents(variation.item_variation_data.price_money) - regular),
+          prices: mapValues(sizes, (variation) => cents(variation.item_variation_data.price_money) - base),
           none: null,
         };
         continue;
@@ -115,6 +143,18 @@ export const resolveWrapCatalog = (item, relatedObjects = []) => {
     }
 
     missing.push(`${group} (${Object.values(spec.choices).join(', ')})`);
+  }
+
+  if (sides) {
+    groups.sides = sides.lists.map((listName) => {
+      const list = lists.find((candidate) => norm(candidate.modifier_list_data?.name) === norm(listName));
+      const byName = new Map((list ? modifiersOf(list) : []).map((modifier) => [norm(modifier.modifier_data?.name), modifier]));
+      if (!Object.values(sides.choices).every((name) => byName.has(norm(name)))) {
+        missing.push(`${listName} (${Object.values(sides.choices).join(', ')})`);
+        return null;
+      }
+      return { ids: mapValues(sides.choices, (name) => byName.get(norm(name)).id) };
+    });
   }
 
   if (missing.length) {
@@ -126,11 +166,12 @@ export const resolveWrapCatalog = (item, relatedObjects = []) => {
 
   const baseVariation =
     groups.size.kind === 'variation'
-      ? variations.find((variation) => variation.id === groups.size.ids.regular)
-      : variations.find((variation) => norm(variation.item_variation_data?.name) === 'regular') || variations[0];
+      ? variations.find((variation) => variation.id === groups.size.ids[baseSize])
+      : variations.find((variation) => norm(variation.item_variation_data?.name) === baseSize) || variations[0];
   const baseData = baseVariation.item_variation_data;
 
   return {
+    baseSize,
     variationId: baseVariation.id,
     currency: baseData.price_money?.currency || 'CAD',
     base: cents(baseData.price_money),
@@ -143,11 +184,27 @@ export const resolveWrapCatalog = (item, relatedObjects = []) => {
   };
 };
 
+export const resolveWrapCatalog = (item, relatedObjects = []) => resolveCatalog(item, relatedObjects, WRAP_MENU);
+
+export const resolvePlateCatalog = (item, relatedObjects = [], { half = false } = {}) =>
+  resolveCatalog(item, relatedObjects, PLATE_MENU, half ? HALF_SIDES : null);
+
+// Which plate item a plate's bases make: one base is that base's own item, two are the half and half.
+export const plateFor = (bases) => {
+  const picked = Array.isArray(bases) ? [...new Set(bases)] : [];
+  if (picked.length === 1 && PLATE_ITEMS[picked[0]] && picked[0] !== 'half') return picked[0];
+  if (picked.length === 2 && picked.every((id) => HALF_SIDES.choices[id])) return 'half';
+  throw new WrapOrderError('Choose a base for the plate: one, or two of rice, fries and salad.');
+};
+
 // Prices for the builder, in cents.
 export const menuPrices = (catalog, locationId) => ({
   currency: catalog.currency,
   base: catalog.locationBase[locationId] ?? catalog.base,
-  prices: mapValues(catalog.groups, (group) => group.prices),
+  prices: mapValues(
+    Object.fromEntries(Object.entries(catalog.groups).filter(([group]) => group !== 'sides')),
+    (group) => group.prices
+  ),
 });
 
 const idList = (value, label) => {
@@ -158,9 +215,9 @@ const idList = (value, label) => {
   return [...new Set(value)];
 };
 
-// The Square order for one wrap, picked up as soon as it's ready.
-export const buildWrapOrder = (catalog, choices, { locationId, prepMinutes }) => {
-  const { size = 'regular', protein, heat = null, noSauce = false } = choices || {};
+// The Square order for one wrap or plate, picked up as soon as it's ready.
+export const buildOrder = (catalog, choices, { locationId, prepMinutes }) => {
+  const { size = catalog.baseSize, protein, heat = null, noSauce = false } = choices || {};
   const veggies = idList(choices?.veggies, 'veggies');
   const sauces = idList(choices?.sauces, 'sauces');
 
@@ -177,6 +234,17 @@ export const buildWrapOrder = (catalog, choices, { locationId, prepMinutes }) =>
   let variationId = catalog.variationId;
   if (catalog.groups.size.kind === 'variation') variationId = pick('size', size);
   else modifiers.push(pick('size', size));
+
+  // A half and half names its two sides, in the order they were picked.
+  if (catalog.groups.sides) {
+    const bases = idList(choices?.bases, 'bases');
+    if (bases.length !== 2) throw new WrapOrderError('Choose two sides for a half and half.');
+    bases.forEach((id, i) => {
+      const sideId = catalog.groups.sides[i].ids[id];
+      if (!sideId) throw new WrapOrderError(`Unknown side "${id}".`);
+      modifiers.push(sideId);
+    });
+  }
 
   modifiers.push(pick('protein', protein));
 
@@ -217,3 +285,16 @@ export const loadWrapCatalog = async (square, itemId) => {
   if (!item) throw new Error(`There is no "${WRAP_ITEM_NAME}" item in this Square account's catalog.`);
   return resolveWrapCatalog(item, related);
 };
+
+// Every plate item, keyed like PLATE_ITEMS, found by name.
+export const loadPlateCatalogs = async (square) =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(PLATE_ITEMS).map(async ([key, name]) => {
+        const { objects = [], related_objects: related } = await square.searchItemsByName(name);
+        const item = objects.find((object) => object.type === 'ITEM' && !object.is_deleted);
+        if (!item) throw new Error(`There is no "${name}" item in this Square account's catalog.`);
+        return [key, resolvePlateCatalog(item, related, { half: key === 'half' })];
+      })
+    )
+  );
